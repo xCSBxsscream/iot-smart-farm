@@ -1,0 +1,569 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IoT Smart Farm Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+header {
+  background: #166534;
+  color: white;
+  padding: 22px;
+  text-align: center;
+}
+main {
+  max-width: 1100px;
+  margin: auto;
+  padding: 20px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(220px,1fr));
+  gap: 15px;
+}
+.card {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 8px #0001;
+}
+.value {
+  font-size: 30px;
+  font-weight: bold;
+  color: #15803d;
+}
+input, select, button {
+  padding: 11px;
+  margin: 5px 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  width: 100%;
+}
+button {
+  background: #15803d;
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-weight: bold;
+}
+button:hover { background: #166534; }
+.off { background: #dc2626; }
+.secondary { background: #475569; }
+h2 { color: #166534; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th, td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 10px;
+  text-align: left;
+}
+.status { font-weight: bold; }
+#message {
+  padding: 12px;
+  background: #dcfce7;
+  border-radius: 8px;
+  margin-bottom: 15px;
+  display: none;
+}
+.small { color: #64748b; font-size: 13px; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🌱 IoT SMART FARM</h1>
+  <p>ระบบจัดการและควบคุมโรงเรือนอัจฉริยะ</p>
+  <span id="connection">กำลังเชื่อมต่อฐานข้อมูล...</span>
+</header>
+
+<main>
+
+<div id="message"></div>
+
+<h2>📊 Dashboard Monitoring</h2>
+
+<div class="grid">
+  <div class="card">
+    <h3>🌡️ Temperature</h3>
+    <div class="value" id="temp">-- °C</div>
+  </div>
+
+  <div class="card">
+    <h3>💧 Humidity</h3>
+    <div class="value" id="humidity">-- %</div>
+  </div>
+
+  <div class="card">
+    <h3>☀️ Light Value</h3>
+    <div class="value" id="light">--</div>
+  </div>
+
+  <div class="card">
+    <h3>🎚️ VR Value</h3>
+    <div class="value" id="vr">--</div>
+  </div>
+</div>
+
+<!-- MASTER DATA -->
+<div class="card">
+<h2>🏡 1. Master Data: Greenhouses</h2>
+
+<input id="ghName" placeholder="ชื่อโรงเรือน">
+<input id="plant" placeholder="ชนิดพืช">
+<input id="area" type="number" step="0.01" min="0.01"
+placeholder="พื้นที่ (ตารางเมตร)">
+
+<select id="ghStatus">
+  <option value="กำลังใช้งาน">กำลังใช้งาน</option>
+  <option value="ไม่ได้ใช้งาน">ไม่ได้ใช้งาน</option>
+</select>
+
+<button onclick="addGreenhouse()">+ เพิ่มโรงเรือน</button>
+
+<div id="greenhouseList"></div>
+</div>
+
+<div class="card">
+<h2>🔧 2. เพิ่มอุปกรณ์ (Devices)</h2>
+
+<select id="ghSelect"></select>
+
+<input id="deviceName" placeholder="ชื่ออุปกรณ์">
+
+<select id="deviceType">
+  <option value="Sensor">Sensor</option>
+  <option value="Actuator">Actuator</option>
+</select>
+
+<input id="gpio" type="number" min="0" placeholder="GPIO Pin">
+
+<button onclick="addDevice()">+ เพิ่มอุปกรณ์</button>
+
+<div id="deviceList"></div>
+</div>
+
+<!-- TELEMETRY -->
+<div class="card">
+<h2>📡 3. Telemetry: จำลอง ESP32</h2>
+
+<label>เลือก Sensor Device</label>
+<select id="sensorSelect"></select>
+
+<label>Temperature (°C)</label>
+<input id="temperature" type="number"
+step="0.01" value="28.50">
+
+<label>Humidity (%)</label>
+<input id="humidityInput" type="number"
+step="0.01" min="0" max="100" value="65">
+
+<label>Light Value</label>
+<input id="lightInput" type="number"
+min="0" value="2500">
+
+<label>VR Value</label>
+<input id="vrInput" type="number"
+min="0" value="1800">
+
+<button onclick="sendSensor()">ส่งข้อมูล Sensor (INSERT)</button>
+
+<p class="small">
+จำลองค่าจากเซนเซอร์ ESP32 เพื่อบันทึกลง sensor_logs
+</p>
+</div>
+
+<!-- ACTUATOR -->
+<div class="card">
+<h2>💡 4. Control & Monitoring</h2>
+
+<label>เลือก Actuator Device</label>
+<select id="actuatorSelect"></select>
+
+<label>Control Mode</label>
+<select id="controlMode">
+  <option value="MANUAL">MANUAL</option>
+  <option value="AUTO">AUTO</option>
+</select>
+
+<label>PWM Value (0-255)</label>
+<input id="pwm" type="range" min="0" max="255" value="200"
+oninput="pwmDisplay.innerText=this.value">
+
+<p>ค่า PWM: <b id="pwmDisplay">200</b></p>
+
+<button onclick="controlDevice('ON')">
+เปิดอุปกรณ์ (ON)
+</button>
+
+<button class="off" onclick="controlDevice('OFF')">
+ปิดอุปกรณ์ (OFF)
+</button>
+
+</div>
+
+<!-- HISTORY -->
+<div class="card">
+<h2>📋 5. Sensor Logs (SELECT)</h2>
+<button class="secondary" onclick="loadData()">รีเฟรชข้อมูล</button>
+<div id="sensorHistory"></div>
+</div>
+
+<div class="card">
+<h2>⚙️ 6. Actuator Logs</h2>
+<div id="actuatorHistory"></div>
+</div>
+
+</main>
+
+<script>
+// =====================================
+// SUPABASE CONFIGURATION
+// =====================================
+
+const SUPABASE_URL = "https://jtqkadjteaitqrchxkeo.supabase.co";
+const SUPABASE_KEY = "sb_publishable_aYC2GUsw8VsyCjdRWxteGA_6hxANRk_";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+// =====================================
+// MESSAGE
+// =====================================
+
+function showMessage(text, error=false) {
+  const box = document.getElementById("message");
+  box.style.display = "block";
+  box.style.background = error ? "#fee2e2" : "#dcfce7";
+  box.textContent = text;
+}
+
+// =====================================
+// CHECK CONNECTION
+// =====================================
+
+async function checkConnection() {
+  const { error } = await db
+    .from("greenhouses")
+    .select("GreenhouseID")
+    .limit(1);
+
+  if (error) {
+    document.getElementById("connection").textContent =
+      "❌ เชื่อมต่อไม่สำเร็จ";
+    showMessage(error.message, true);
+  } else {
+    document.getElementById("connection").textContent =
+      "🟢 เชื่อมต่อ Supabase สำเร็จ";
+  }
+}
+
+// =====================================
+// GREENHOUSE INSERT
+// =====================================
+
+async function addGreenhouse() {
+  const name = document.getElementById("ghName").value.trim();
+  const plant = document.getElementById("plant").value.trim();
+  const area = Number(document.getElementById("area").value);
+  const status = document.getElementById("ghStatus").value;
+
+  if (!name || !plant || !Number.isFinite(area) || area <= 0) {
+    return showMessage("กรุณากรอกข้อมูลโรงเรือนให้ถูกต้อง", true);
+  }
+
+  const { error } = await db.from("greenhouses").insert([{
+    GreenhouseName: name,
+    PlantType: plant,
+    AreaSize: area,
+    Status: status
+  }]);
+
+  if (error) return showMessage(error.message, true);
+
+  showMessage("เพิ่มโรงเรือนสำเร็จ");
+  document.getElementById("ghName").value = "";
+  document.getElementById("plant").value = "";
+  document.getElementById("area").value = "";
+
+  await loadData();
+}
+
+// =====================================
+// DEVICE INSERT
+// =====================================
+
+async function addDevice() {
+  const greenhouseID = Number(
+    document.getElementById("ghSelect").value
+  );
+  const name = document.getElementById("deviceName").value.trim();
+  const type = document.getElementById("deviceType").value;
+  const gpio = Number(document.getElementById("gpio").value);
+
+  if (!greenhouseID || !name || !Number.isInteger(gpio) || gpio < 0) {
+    return showMessage("กรุณากรอกข้อมูลอุปกรณ์ให้ครบ", true);
+  }
+
+  const { error } = await db.from("devices").insert([{
+    GreenhouseID: greenhouseID,
+    DeviceName: name,
+    DeviceType: type,
+    GPIOPin: gpio,
+    InstallDate: new Date().toISOString().slice(0,10)
+  }]);
+
+  if (error) return showMessage(error.message, true);
+
+  showMessage("เพิ่มอุปกรณ์สำเร็จ");
+  document.getElementById("deviceName").value = "";
+  document.getElementById("gpio").value = "";
+
+  await loadData();
+}
+
+// =====================================
+// SENSOR INSERT
+// =====================================
+
+async function sendSensor() {
+  const deviceID = Number(
+    document.getElementById("sensorSelect").value
+  );
+
+  const temperature = Number(
+    document.getElementById("temperature").value
+  );
+  const humidity = Number(
+    document.getElementById("humidityInput").value
+  );
+  const light = Number(
+    document.getElementById("lightInput").value
+  );
+  const vr = Number(
+    document.getElementById("vrInput").value
+  );
+
+  if (!deviceID ||
+      !Number.isFinite(temperature) ||
+      !Number.isFinite(humidity) ||
+      humidity < 0 || humidity > 100 ||
+      !Number.isInteger(light) || light < 0 ||
+      !Number.isInteger(vr) || vr < 0) {
+    return showMessage("กรุณาตรวจสอบค่าข้อมูล Sensor", true);
+  }
+
+  const { error } = await db.from("sensor_logs").insert([{
+    DeviceID: deviceID,
+    Temperature: temperature,
+    Humidity: humidity,
+    LightValue: light,
+    VRValue: vr
+  }]);
+
+  if (error) return showMessage(error.message, true);
+
+  showMessage("ส่งข้อมูล Sensor ลงฐานข้อมูลสำเร็จ");
+
+  await loadData();
+}
+
+// =====================================
+// ACTUATOR CONTROL
+// =====================================
+
+async function controlDevice(status) {
+  const deviceID = Number(
+    document.getElementById("actuatorSelect").value
+  );
+
+  const mode = document.getElementById("controlMode").value;
+  const pwm = status === "ON"
+    ? Number(document.getElementById("pwm").value)
+    : 0;
+
+  if (!deviceID) {
+    return showMessage("กรุณาเลือก Actuator ก่อน", true);
+  }
+
+  const { error } = await db.from("actuator_logs").insert([{
+    DeviceID: deviceID,
+    Status: status,
+    PWMValue: pwm,
+    ControlMode: mode
+  }]);
+
+  if (error) return showMessage(error.message, true);
+
+  showMessage("บันทึกคำสั่ง " + status + " สำเร็จ");
+  await loadData();
+}
+
+// =====================================
+// LOAD ALL DATA
+// =====================================
+
+async function loadData() {
+
+  // Greenhouses
+  const { data: greenhouses, error: ghError } =
+    await db.from("greenhouses")
+      .select("*")
+      .order("GreenhouseID");
+
+  if (ghError) return showMessage(ghError.message, true);
+
+  document.getElementById("greenhouseList").innerHTML =
+    greenhouses.map(g => `
+      <p>
+      🏡 ${g.GreenhouseName} |
+      ${g.PlantType} |
+      ${g.AreaSize} ตร.ม. |
+      ${g.Status}
+      </p>
+    `).join("");
+
+  document.getElementById("ghSelect").innerHTML =
+    greenhouses.map(g => `
+      <option value="${g.GreenhouseID}">
+        ${g.GreenhouseName}
+      </option>
+    `).join("");
+
+  // Devices
+  const { data: devices, error: deviceError } =
+    await db.from("devices")
+      .select("*")
+      .order("DeviceID");
+
+  if (deviceError) return showMessage(deviceError.message, true);
+
+  document.getElementById("deviceList").innerHTML =
+    devices.map(d => `
+      <p>
+      🔧 ${d.DeviceName} |
+      ${d.DeviceType} |
+      GPIO ${d.GPIOPin}
+      </p>
+    `).join("");
+
+  const sensors = devices.filter(d => d.DeviceType === "Sensor");
+  const actuators = devices.filter(d => d.DeviceType === "Actuator");
+
+  document.getElementById("sensorSelect").innerHTML =
+    sensors.map(d => `
+      <option value="${d.DeviceID}">
+        ${d.DeviceName}
+      </option>
+    `).join("");
+
+  document.getElementById("actuatorSelect").innerHTML =
+    actuators.map(d => `
+      <option value="${d.DeviceID}">
+        ${d.DeviceName}
+      </option>
+    `).join("");
+
+  // Sensor logs
+  const { data: logs, error: logError } =
+    await db.from("sensor_logs")
+      .select("*")
+      .order("Timestamp", {ascending:false})
+      .limit(10);
+
+  if (logError) return showMessage(logError.message, true);
+
+  if (logs.length > 0) {
+    const latest = logs[0];
+
+    document.getElementById("temp").textContent =
+      latest.Temperature + " °C";
+
+    document.getElementById("humidity").textContent =
+      latest.Humidity + " %";
+
+    document.getElementById("light").textContent =
+      latest.LightValue;
+
+    document.getElementById("vr").textContent =
+      latest.VRValue;
+  }
+
+  document.getElementById("sensorHistory").innerHTML =
+    `<table>
+    <tr>
+      <th>Device</th>
+      <th>Temp</th>
+      <th>Humidity</th>
+      <th>Light</th>
+      <th>VR</th>
+      <th>Time</th>
+    </tr>
+    ${logs.map(l => `
+      <tr>
+        <td>${l.DeviceID}</td>
+        <td>${l.Temperature}</td>
+        <td>${l.Humidity}</td>
+        <td>${l.LightValue}</td>
+        <td>${l.VRValue}</td>
+        <td>${new Date(l.Timestamp).toLocaleString("th-TH")}</td>
+      </tr>
+    `).join("")}
+    </table>`;
+
+  // Actuator logs
+  const { data: actions, error: actionError } =
+    await db.from("actuator_logs")
+      .select("*")
+      .order("Timestamp", {ascending:false})
+      .limit(10);
+
+  if (actionError) return showMessage(actionError.message, true);
+
+  document.getElementById("actuatorHistory").innerHTML =
+    `<table>
+    <tr>
+      <th>Device</th>
+      <th>Status</th>
+      <th>PWM</th>
+      <th>Mode</th>
+      <th>Time</th>
+    </tr>
+    ${actions.map(a => `
+      <tr>
+        <td>${a.DeviceID}</td>
+        <td>${a.Status}</td>
+        <td>${a.PWMValue}</td>
+        <td>${a.ControlMode}</td>
+        <td>${new Date(a.Timestamp).toLocaleString("th-TH")}</td>
+      </tr>
+    `).join("")}
+    </table>`;
+}
+
+// =====================================
+// START APPLICATION
+// =====================================
+
+checkConnection();
+loadData();
+
+</script>
+</body>
+</html>
